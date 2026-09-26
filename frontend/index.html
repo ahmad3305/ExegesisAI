@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ExegesisAI — Sentiment Analysis</title>
+<meta name="description" content="ExegesisAI reads the tone behind any text — a sentiment classifier powered by TF-IDF and Logistic Regression, served through FastAPI." />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%230b0d0f%22/><path d=%22M28 60 L44 44 L58 56 L74 34%22 stroke=%22%23c8ff4d%22 stroke-width=%228%22 fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0a0b0d;
+    --bg-2: #101215;
+    --panel: #131519;
+    --panel-2: #17191e;
+    --line: rgba(255,255,255,0.09);
+    --line-strong: rgba(255,255,255,0.16);
+    --text: #eef0f0;
+    --text-dim: #9a9ea3;
+    --text-faint: #64686d;
+    --accent: #c8ff4d;
+    --accent-dim: rgba(200,255,77,0.14);
+    --neg: #ff6b6b;
+    --neu: #ffb454;
+    --pos: #5fe3a1;
+    --radius: 14px;
+  }
+
+  *{ box-sizing: border-box; }
+  html{ scroll-behavior: smooth; }
+  body{
+    margin:0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Grotesk', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    min-height:100vh;
+    position: relative;
+    overflow-x: hidden;
+  }
+  .mono{ font-family:'JetBrains Mono', ui-monospace, monospace; }
+
+  /* background texture */
+  .bg-grid{
+    position: fixed; inset:0; z-index:0; pointer-events:none;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
+    background-size: 42px 42px;
+    -webkit-mask-image: radial-gradient(ellipse 80% 55% at 50% 0%, black 10%, transparent 72%);
+            mask-image: radial-gradient(ellipse 80% 55% at 50% 0%, black 10%, transparent 72%);
+  }
+  .bg-glow{
+    position: fixed; z-index:0; pointer-events:none;
+    width: 900px; height:600px; top:-260px; left:50%; transform:translateX(-50%);
+    background: radial-gradient(closest-side, rgba(200,255,77,0.10), transparent 70%);
+    filter: blur(10px);
+  }
+
+  .wrap{ position:relative; z-index:1; max-width: 880px; margin: 0 auto; padding: 0 24px; }
+
+  /* nav */
+  nav{
+    display:flex; align-items:center; justify-content:space-between;
+    padding: 26px 0; border-bottom: 1px solid var(--line);
+  }
+  .brand{ display:flex; align-items:center; gap:10px; }
+  .brand-mark{
+    width:26px; height:26px; border-radius:7px; background: var(--panel-2);
+    border:1px solid var(--line-strong); display:flex; align-items:center; justify-content:center;
+  }
+  .brand-mark svg{ width:14px; height:14px; }
+  .brand-name {
+    font-weight: 650;
+    font-size: 24px;
+    letter-spacing: -0.01em;
+  }
+  .status-pill{
+    display:flex; align-items:center; gap:7px; font-size:11.5px; color: var(--text-dim);
+    padding: 6px 10px; border:1px solid var(--line); border-radius: 999px; background: var(--panel);
+  }
+  .status-dot{ width:6px; height:6px; border-radius:50%; background: var(--text-faint); flex:none; }
+  .status-dot.on{ background: var(--pos); box-shadow: 0 0 8px rgba(95,227,161,0.7); }
+  .status-dot.off{ background: var(--neg); box-shadow: 0 0 8px rgba(255,107,107,0.6); }
+  .status-dot.pending{ background: var(--neu); animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse{ 0%,100%{ opacity:1 } 50%{ opacity:0.35 } }
+
+  /* hero */
+  .hero{ padding: 64px 0 8px; }
+  .eyebrow{
+    display:inline-flex; align-items:center; gap:8px;
+    font-size:11.5px; color: var(--accent); letter-spacing:0.06em; text-transform:uppercase;
+    padding: 5px 10px; border:1px solid rgba(200,255,77,0.28); border-radius: 999px;
+    background: var(--accent-dim); margin-bottom:22px;
+  }
+  h1{
+    font-size: clamp(34px, 5.4vw, 54px);
+    line-height: 1.04; letter-spacing: -0.03em; font-weight: 700;
+    margin: 0 0 18px;
+  }
+  h1 em{ font-style:normal; color: var(--accent); }
+  .lede{
+    font-size: 16.5px; line-height:1.65; color: var(--text-dim);
+    max-width: 560px; margin: 0 0 40px;
+  }
+
+  /* tool */
+  .tool{
+    border:1px solid var(--line); border-radius: var(--radius);
+    background: linear-gradient(180deg, var(--panel), var(--bg-2));
+    padding: 6px;
+  }
+  .tool-inner{
+    border:1px solid var(--line); border-radius: calc(var(--radius) - 6px);
+    background: var(--bg);
+    padding: 18px 18px 14px;
+  }
+  textarea{
+    width:100%; resize: vertical; min-height: 108px; max-height: 320px;
+    background: transparent; border:none; outline:none;
+    color: var(--text); font-family: inherit; font-size: 16px; line-height:1.55;
+  }
+  textarea::placeholder{ color: var(--text-faint); }
+  .tool-footer{
+    display:flex; align-items:center; justify-content:space-between;
+    padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line);
+    gap: 12px; flex-wrap: wrap;
+  }
+  .char-count{ font-size:12px; color: var(--text-faint); }
+  .actions{ display:flex; align-items:center; gap:10px; }
+  .hint{ font-size:11.5px; color: var(--text-faint); }
+  .hint kbd{
+    font-family:'JetBrains Mono', monospace; background: var(--panel-2);
+    border:1px solid var(--line-strong); border-radius:4px; padding: 1px 5px; font-size:10.5px;
+  }
+
+  button.analyze{
+    display:inline-flex; align-items:center; gap:8px;
+    background: var(--accent); color:#0a0b0d; border:none; cursor:pointer;
+    font-family: inherit; font-weight:600; font-size: 14px;
+    padding: 10px 18px; border-radius: 9px;
+    transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease;
+    box-shadow: 0 0 0 rgba(200,255,77,0);
+  }
+  button.analyze:hover{ box-shadow: 0 6px 24px rgba(200,255,77,0.22); transform: translateY(-1px); }
+  button.analyze:active{ transform: translateY(0); }
+  button.analyze:disabled{ opacity:0.55; cursor:not-allowed; transform:none; box-shadow:none; }
+  .spinner{
+    width:13px; height:13px; border-radius:50%;
+    border: 2px solid rgba(10,11,13,0.35); border-top-color:#0a0b0d;
+    animation: spin .7s linear infinite; display:none;
+  }
+  .spinner.show{ display:inline-block; }
+  @keyframes spin{ to{ transform: rotate(360deg); } }
+
+  /* examples */
+  .examples{ display:flex; flex-wrap:wrap; gap:8px; margin: 16px 0 0; }
+  .chip{
+    font-family:'JetBrains Mono', monospace; font-size:12px; color: var(--text-dim);
+    border:1px solid var(--line); background: var(--panel);
+    padding: 7px 11px; border-radius:8px; cursor:pointer;
+    transition: border-color .15s ease, color .15s ease, background .15s ease;
+  }
+  .chip:hover{ border-color: var(--line-strong); color: var(--text); background: var(--panel-2); }
+
+  /* result */
+  .result{
+    margin-top: 22px; border:1px solid var(--line); border-radius: var(--radius);
+    background: var(--panel); overflow:hidden;
+    opacity:0; transform: translateY(8px);
+    max-height:0; transition: opacity .35s ease, transform .35s ease;
+  }
+  .result.show{ opacity:1; transform: translateY(0); max-height: none; }
+  .result-body{ padding: 22px; }
+  .result-top{ display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:18px; }
+  .badge{
+    display:inline-flex; align-items:center; gap:8px;
+    font-size:13px; font-weight:600; letter-spacing:0.01em;
+    padding: 7px 13px; border-radius: 999px; border:1px solid transparent;
+  }
+  .badge-dot{ width:7px; height:7px; border-radius:50%; }
+  .badge.positive{ color: var(--pos); background: rgba(95,227,161,0.10); border-color: rgba(95,227,161,0.28); }
+  .badge.positive .badge-dot{ background: var(--pos); }
+  .badge.negative{ color: var(--neg); background: rgba(255,107,107,0.10); border-color: rgba(255,107,107,0.28); }
+  .badge.negative .badge-dot{ background: var(--neg); }
+  .badge.neutral{ color: var(--neu); background: rgba(255,180,84,0.10); border-color: rgba(255,180,84,0.28); }
+  .badge.neutral .badge-dot{ background: var(--neu); }
+  .score-num{ font-family:'JetBrains Mono', monospace; font-size:13px; color: var(--text-dim); }
+  .score-num b{ color: var(--text); font-size:15px; }
+
+  .gauge{ margin: 4px 0 6px; }
+  .gauge-track{
+    position:relative; height:8px; border-radius:999px;
+    background: linear-gradient(90deg, var(--neg), var(--neu), var(--pos));
+    opacity: 0.9;
+  }
+  .gauge-marker{
+    position:absolute; top:50%; width:14px; height:14px; border-radius:50%;
+    background:#0a0b0d; border:2.5px solid var(--text);
+    transform: translate(-50%,-50%); left:0%;
+    transition: left .5s cubic-bezier(.22,1,.36,1);
+    box-shadow: 0 0 0 4px var(--bg);
+  }
+  .gauge-labels{ display:flex; justify-content:space-between; margin-top:8px; }
+  .gauge-labels span{ font-size:11px; color: var(--text-faint); font-family:'JetBrains Mono', monospace; }
+
+  details.raw{ margin-top:18px; border-top:1px solid var(--line); padding-top:14px; }
+  details.raw summary{
+    cursor:pointer; font-size:12px; color: var(--text-faint); list-style:none;
+    display:flex; align-items:center; gap:6px; user-select:none;
+  }
+  details.raw summary::-webkit-details-marker{ display:none; }
+  details.raw summary:before{ content:"›"; display:inline-block; transition: transform .15s ease; font-size:14px; }
+  details.raw[open] summary:before{ transform: rotate(90deg); }
+  details.raw pre{
+    margin: 10px 0 0; font-family:'JetBrains Mono', monospace; font-size:12.5px; line-height:1.6;
+    color: var(--text-dim); background: var(--bg); border:1px solid var(--line); border-radius:8px;
+    padding: 12px 14px; overflow-x:auto;
+  }
+
+  .error-box{
+    margin-top: 18px; border:1px solid rgba(255,107,107,0.3); background: rgba(255,107,107,0.07);
+    border-radius: 10px; padding: 14px 16px; font-size:13.5px; color:#ffb3b3; line-height:1.55;
+    display:none;
+  }
+  .error-box.show{ display:block; }
+  .error-box code{
+    font-family:'JetBrains Mono', monospace; font-size:12px; background: rgba(0,0,0,0.25);
+    padding:1px 6px; border-radius:4px;
+  }
+
+  /* how it works */
+  .stack{ margin: 76px 0 40px; }
+  .stack h2{ font-size:13px; text-transform:uppercase; letter-spacing:0.06em; color: var(--text-faint); font-weight:600; margin: 0 0 18px; }
+  .stack-grid{ display:grid; grid-template-columns: repeat(4, 1fr); gap:1px; background: var(--line); border:1px solid var(--line); border-radius: 12px; overflow:hidden; }
+  .stack-cell{ background: var(--bg); padding: 16px 14px; }
+  .stack-cell .k{ font-family:'JetBrains Mono', monospace; font-size:11px; color: var(--accent); margin-bottom:6px; }
+  .stack-cell .v{ font-size:13.5px; color: var(--text-dim); line-height:1.5; }
+  @media (max-width: 720px){ .stack-grid{ grid-template-columns: repeat(2, 1fr); } }
+
+  footer{
+    border-top:1px solid var(--line); padding: 26px 0 50px; margin-top:20px;
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;
+  }
+  footer .f-left{ font-size:12px; color: var(--text-faint); }
+  footer .f-right{ font-family:'JetBrains Mono', monospace; font-size:11.5px; color: var(--text-faint); }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<div class="bg-grid"></div>
+<div class="bg-glow"></div>
+
+<div class="wrap">
+
+  <nav>
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M4 14 L9 9 L13 13 L20 6" stroke="#c8ff4d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div>
+        <div class="brand-name">Exegesis<span style="color:var(--accent)">AI</span></div>
+      </div>
+    </div>
+    <div class="status-pill">
+      <span class="status-dot pending" id="statusDot"></span>
+      <span id="statusText">checking API…</span>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <span class="eyebrow">Sentiment Analysis ML Model</span>
+    <h1>Read the tone<br/>behind any <em>text.</em></h1>
+    <p class="lede">Paste a sentence, a review, or a tweet — the model classifies it as positive, negative, or neutral and scores it on a continuous 0–1 scale.</p>
+
+    <div class="tool">
+      <div class="tool-inner">
+        <textarea id="inputText" maxlength="2000" placeholder="e.g. “The delivery was late but the support team fixed it fast — honestly can't complain.”"></textarea>
+        <div class="tool-footer">
+          <span class="char-count"><span id="charCount">0</span> / 2000</span>
+          <div class="actions">
+            <span class="hint"><kbd>⌘</kbd>+<kbd>Enter</kbd> to analyze</span>
+            <button class="analyze" id="analyzeBtn">
+              <span class="spinner" id="spinner"></span>
+              <span id="btnLabel">Analyze</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="examples" id="examples">
+      <span class="chip" data-text="Absolutely love how this turned out, the whole team crushed it.">“absolutely love how this turned out…”</span>
+      <span class="chip" data-text="This is the worst experience I've had with a product in years.">“worst experience I've had in years…”</span>
+      <span class="chip" data-text="The package arrived on Tuesday, as scheduled.">“the package arrived on Tuesday…”</span>
+    </div>
+
+    <div class="error-box" id="errorBox"></div>
+
+    <div class="result" id="result">
+      <div class="result-body">
+        <div class="result-top">
+          <span class="badge" id="badge">
+            <span class="badge-dot"></span>
+            <span id="badgeLabel">—</span>
+          </span>
+          <span class="score-num">score <b id="scoreValue">0.00</b> / 1.00</span>
+        </div>
+
+        <div class="gauge">
+          <div class="gauge-track">
+            <div class="gauge-marker" id="gaugeMarker"></div>
+          </div>
+          <div class="gauge-labels">
+            <span>negative</span>
+            <span>neutral</span>
+            <span>positive</span>
+          </div>
+        </div>
+
+        <details class="raw">
+          <summary>view raw response</summary>
+          <pre id="rawJson">{}</pre>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="stack">
+    <h2>Under the hood</h2>
+    <div class="stack-grid">
+      <div class="stack-cell">
+        <div class="k">01 · preprocess</div>
+        <div class="v">Lowercasing, URL/mention/hashtag stripping, and normalization before vectorization.</div>
+      </div>
+      <div class="stack-cell">
+        <div class="k">02 · vectorize</div>
+        <div class="v">TF‑IDF with unigrams + bigrams, 10k max features.</div>
+      </div>
+      <div class="stack-cell">
+        <div class="k">03 · classify</div>
+        <div class="v">Logistic Regression over three classes — positive, neutral, negative.</div>
+      </div>
+      <div class="stack-cell">
+        <div class="k">04 · serve</div>
+        <div class="v">FastAPI exposes <span class="mono">/predict</span>, returning label + blended score.</div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="f-left">ExegesisAI · scikit-learn + FastAPI</div>
+    <div class="f-right" id="apiTarget">API: —</div>
+  </footer>
+
+</div>
+
+<script>
+  // ---- configure your backend origin here ----
+  const API_BASE_URL = "http://127.0.0.1:8000";
+  // ---------------------------------------------
+
+  const $ = (id) => document.getElementById(id);
+  const input = $('inputText');
+  const charCount = $('charCount');
+  const analyzeBtn = $('analyzeBtn');
+  const spinner = $('spinner');
+  const btnLabel = $('btnLabel');
+  const result = $('result');
+  const badge = $('badge');
+  const badgeLabel = $('badgeLabel');
+  const scoreValue = $('scoreValue');
+  const gaugeMarker = $('gaugeMarker');
+  const rawJson = $('rawJson');
+  const errorBox = $('errorBox');
+  const statusDot = $('statusDot');
+  const statusText = $('statusText');
+  const apiTarget = $('apiTarget');
+
+  apiTarget.textContent = `API: ${API_BASE_URL}`;
+
+  input.addEventListener('input', () => {
+    charCount.textContent = input.value.length;
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      analyze();
+    }
+  });
+
+  document.querySelectorAll('.chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      input.value = chip.dataset.text;
+      charCount.textContent = input.value.length;
+      analyze();
+    });
+  });
+
+  analyzeBtn.addEventListener('click', analyze);
+
+  function setLoading(isLoading){
+    analyzeBtn.disabled = isLoading;
+    spinner.classList.toggle('show', isLoading);
+    btnLabel.textContent = isLoading ? 'Analyzing…' : 'Analyze';
+  }
+
+  function showError(message){
+    errorBox.innerHTML = message;
+    errorBox.classList.add('show');
+    result.classList.remove('show');
+  }
+
+  function hideError(){
+    errorBox.classList.remove('show');
+  }
+
+  async function analyze(){
+    const text = input.value.trim();
+    if (!text){
+      showError('Enter some text first.');
+      return;
+    }
+    hideError();
+    setLoading(true);
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/predict`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text })
+      });
+
+      const data = await res.json().catch(() => null);
+
+      if (!res.ok){
+        const detail = data && data.detail ? data.detail : `Request failed (${res.status})`;
+        throw new Error(detail);
+      }
+
+      renderResult(data);
+    } catch (err){
+      if (err instanceof TypeError){
+        showError(`Can't reach the API at <code>${API_BASE_URL}</code>. Make sure the FastAPI server is running (<code>uvicorn main:app --reload</code>) and CORS is enabled.`);
+      } else {
+        showError(err.message);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function renderResult(data){
+    const sentiment = (data.sentiment || '').toLowerCase();
+    const score = typeof data.score === 'number' ? data.score : 0;
+
+    badge.className = `badge ${sentiment}`;
+    badgeLabel.textContent = sentiment ? sentiment.charAt(0).toUpperCase() + sentiment.slice(1) : 'Unknown';
+    scoreValue.textContent = score.toFixed(2);
+    gaugeMarker.style.left = `${Math.min(Math.max(score, 0), 1) * 100}%`;
+    rawJson.textContent = JSON.stringify(data, null, 2);
+
+    result.classList.add('show');
+  }
+
+  async function checkHealth(){
+    try {
+      const res = await fetch(`${API_BASE_URL}/`, { method: 'GET' });
+      if (res.ok){
+        statusDot.className = 'status-dot on';
+        statusText.textContent = 'API connected';
+      } else {
+        throw new Error();
+      }
+    } catch {
+      statusDot.className = 'status-dot off';
+      statusText.textContent = 'API unreachable';
+    }
+  }
+
+  checkHealth();
+</script>
+
+</body>
+</html>
