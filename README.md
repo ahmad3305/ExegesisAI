@@ -33,7 +33,6 @@ graph LR
     D --> E[LLM RAG Agent]
     E --> F[Contextual Response]
 ```
-*(Note: GitHub natively renders Mermaid charts to make your architecture look incredible.)*
 
 ## 💻 Tech Stack
 
